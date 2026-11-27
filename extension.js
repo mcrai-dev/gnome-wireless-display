@@ -114,7 +114,7 @@ class Discovery {
         if (this._device)
             this._disconnectDevice();
         if (this._client)
-            this._clientSignals.forEach(id => this._client.disconnect(id));
+            this._clientSignals.forEach(id => GObject.signal_handler_disconnect(this._client, id));
         this._device = null;
         this._client = null;
     }
