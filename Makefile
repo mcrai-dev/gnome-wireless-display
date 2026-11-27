@@ -1,6 +1,6 @@
 UUID = wireless-display@mcrai-dev.github.io
 DEST = $(HOME)/.local/share/gnome-shell/extensions/$(UUID)
-FILES = metadata.json extension.js prefs.js wfd-source.py
+FILES = metadata.json extension.js prefs.js stylesheet.css wfd-source.py
 
 .PHONY: install uninstall pack check test
 

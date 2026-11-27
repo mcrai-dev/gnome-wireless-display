@@ -1,8 +1,8 @@
 # Wireless Display
 
 Extension GNOME Shell pour projeter l'écran du PC sur un téléviseur ou un écran
-**Miracast (Wi-Fi Display)**, par exemple un téléviseur Samsung, directement depuis
-les Réglages rapides.
+**Miracast (Wi-Fi Display)**, par exemple un téléviseur Samsung, depuis une icône de
+la barre du haut.
 
 Compatible **GNOME Shell 43** (Debian 12). Testé sous **X11** avec un téléviseur
 Samsung (QAQ80) et une carte Intel Wi-Fi (CNVi).
@@ -48,12 +48,14 @@ gnome-extensions enable wireless-display@mcrai-dev.github.io
 
 ## Utilisation
 
-- Ouvrez les **Réglages rapides**, puis la flèche du bouton **Projeter** pour lister les écrans.
+- Cliquez sur l'icône d'écran dans la barre du haut pour afficher les écrans disponibles.
 - Choisissez l'écran. Acceptez la connexion sur le téléviseur si une demande s'affiche.
-- Pendant la projection, une icône d'écran apparaît dans la barre du haut.
-- Un clic sur **Projeter** arrête la projection, ou la relance vers le dernier écran utilisé.
+- Pendant la projection, l'icône devient bleue. **Arrêter la projection** met fin à la session.
 - **Paramètres de projection** permet de régler la résolution maximale, les images par
   seconde, l'encodeur, le débit, le son et le pointeur.
+
+Par défaut, la projection utilise la meilleure résolution acceptée par l'écran, jusqu'à
+1080p à 60 images/s, avec un débit de 12 Mbit/s.
 
 ## Ligne de commande
 

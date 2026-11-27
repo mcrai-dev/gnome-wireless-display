@@ -4,7 +4,7 @@
           path="/org/gnome/shell/extensions/wireless-display/">
     <key name="bitrate" type="i">
       <range min="1000" max="20000"/>
-      <default>6000</default>
+      <default>12000</default>
       <summary>Débit vidéo (kbit/s)</summary>
     </key>
     <key name="max-height" type="i">
@@ -14,7 +14,7 @@
     </key>
     <key name="fps" type="i">
       <range min="24" max="60"/>
-      <default>30</default>
+      <default>60</default>
       <summary>Images par seconde maximales</summary>
     </key>
     <key name="encoder" type="s">

@@ -178,7 +178,7 @@ class Streamer:
         _profile, _level, _table, _bit, width, height, fps = video
         self.width, self.height, self.fps = width, height, fps
         self._screencast = None
-        gop = fps * (10 if args.idr_capable else 1)
+        gop = fps * (10 if args.idr_capable else 2)
         if os.environ.get('XDG_SESSION_TYPE') == 'wayland':
             self._screencast = MutterScreenCast(args.show_pointer)
             source = (f'pipewiresrc path={self._screencast.node_id} do-timestamp=true '
@@ -189,9 +189,10 @@ class Streamer:
         encoder = self._encoder(args, gop)
         desc = (
             f'{source} ! queue max-size-buffers=1 leaky=downstream ! '
-            'videoconvert ! videoscale add-borders=true ! videorate ! '
+            'videoconvert n-threads=4 ! videoscale method=lanczos add-borders=true n-threads=4 ! '
+            'videorate ! '
             f'video/x-raw,format=I420,width={width},height={height},'
-            f'framerate={fps}/1,pixel-aspect-ratio=1/1 ! '
+            f'framerate={fps}/1,pixel-aspect-ratio=1/1,colorimetry=bt709 ! '
             f'queue max-size-buffers=1 leaky=downstream ! {encoder} name=enc ! '
             'h264parse config-interval=-1 ! '
             'video/x-h264,stream-format=byte-stream,alignment=au,'
@@ -225,17 +226,17 @@ class Streamer:
                                                       ('openh264', 'openh264enc'))
                            if Gst.ElementFactory.find(element)), None)
         if choice == 'nvh264':
-            return (f'nvh264enc preset=low-latency-hp rc-mode=cbr bitrate={kbps} '
-                    f'gop-size={gop} bframes=0 zerolatency=true')
+            return (f'nvh264enc preset=low-latency-hq rc-mode=cbr-ld-hq bitrate={kbps} '
+                    f'gop-size={gop} bframes=0 zerolatency=true aud=false')
         if choice == 'openh264':
             return (f'openh264enc usage-type=screen rate-control=bitrate '
                     f'bitrate={kbps * 1000} gop-size={gop} complexity=0 '
                     'slice-mode=n-slices num-slices=1 enable-frame-skip=false')
         if choice == 'x264':
-            return (f'x264enc pass=cbr tune=zerolatency speed-preset=ultrafast '
-                    f'bitrate={kbps} vbv-buf-capacity=50 key-int-max={gop} '
+            return (f'x264enc pass=cbr tune=zerolatency speed-preset=superfast '
+                    f'bitrate={kbps} vbv-buf-capacity=150 key-int-max={gop} '
                     'bframes=0 b-adapt=false cabac=false dct8x8=false ref=1 '
-                    'rc-lookahead=0 sync-lookahead=0 threads=2 sliced-threads=false '
+                    'rc-lookahead=0 sync-lookahead=0 threads=0 sliced-threads=true '
                     'insert-vui=true')
         raise WfdError('Aucun encodeur H.264 (installez gstreamer1.0-plugins-ugly)')
 
@@ -653,9 +654,9 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--peer', help='Adresse MAC Wi-Fi Direct de l\'écran')
     parser.add_argument('--port', type=int, default=RTSP_PORT)
-    parser.add_argument('--bitrate', type=int, default=6000, help='kbit/s')
+    parser.add_argument('--bitrate', type=int, default=12000, help='kbit/s')
     parser.add_argument('--max-height', type=int, default=1080)
-    parser.add_argument('--fps', type=int, default=30)
+    parser.add_argument('--fps', type=int, default=60)
     parser.add_argument('--encoder', default='auto',
                         choices=['auto', 'x264', 'openh264', 'nvh264'])
     parser.add_argument('--no-audio', dest='audio', action='store_false')

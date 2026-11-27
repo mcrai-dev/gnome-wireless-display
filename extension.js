@@ -1,18 +1,18 @@
-/* Wireless Display — Miracast casting from GNOME Quick Settings.
+/* Wireless Display — Miracast casting from the GNOME top bar.
  * SPDX-License-Identifier: GPL-2.0-or-later
  */
 'use strict';
 
-const { Gio, GLib, GObject, NM } = imports.gi;
+const { Gio, GLib, GObject, NM, St } = imports.gi;
 const ExtensionUtils = imports.misc.extensionUtils;
 const Main = imports.ui.main;
+const PanelMenu = imports.ui.panelMenu;
 const PopupMenu = imports.ui.popupMenu;
-const QuickSettings = imports.ui.quickSettings;
 
 const Me = ExtensionUtils.getCurrentExtension();
-const QuickSettingsMenu = Main.panel.statusArea.quickSettings;
 
 const ICON = 'video-display-symbolic';
+const ICON_ACTIVE = 'screen-shared-symbolic';
 const FIND_INTERVAL_S = 25;
 const BUSY_STATES = ['searching', 'connecting', 'negotiating'];
 const ACTIVE_STATES = [...BUSY_STATES, 'streaming', 'paused'];
@@ -229,20 +229,25 @@ class Caster {
     }
 }
 
-const CastToggle = GObject.registerClass(
-class CastToggle extends QuickSettings.QuickMenuToggle {
+const CastButton = GObject.registerClass(
+class CastButton extends PanelMenu.Button {
     _init(extension) {
-        super._init({ label: 'Projeter', iconName: ICON, toggleMode: false });
+        super._init(0.5, 'Wireless Display');
         this._ext = extension;
 
-        this.menu.setHeader(ICON, 'Projeter l\'écran', '');
+        this._icon = new St.Icon({ icon_name: ICON, style_class: 'system-status-icon' });
+        this.add_child(this._icon);
+
+        this._status = new PopupMenu.PopupMenuItem('', { reactive: false });
+        this._status.label.add_style_class_name('wireless-display-status');
+        this.menu.addMenuItem(this._status);
+        this.menu.addMenuItem(new PopupMenu.PopupSeparatorMenuItem('Écrans disponibles'));
         this._peerSection = new PopupMenu.PopupMenuSection();
         this.menu.addMenuItem(this._peerSection);
         this.menu.addMenuItem(new PopupMenu.PopupSeparatorMenuItem());
         this._stopItem = this.menu.addAction('Arrêter la projection', () => extension.caster.stop());
         this.menu.addAction('Paramètres de projection', () => ExtensionUtils.openPrefs());
 
-        this.connect('clicked', () => this._onClicked());
         this.menu.connect('open-state-changed', (_m, open) => {
             if (open)
                 extension.discovery.start();
@@ -252,40 +257,31 @@ class CastToggle extends QuickSettings.QuickMenuToggle {
         this.sync();
     }
 
-    _onClicked() {
-        const { caster, settings, discovery } = this._ext;
-        if (caster.active) {
-            caster.stop();
-            return;
-        }
-        const address = settings.get_string('last-peer');
-        const known = discovery.peers.find(p => p.get_hw_address().toLowerCase() === address.toLowerCase());
-        if (address && known)
-            caster.start(address, known.get_name() || settings.get_string('last-peer-name'));
-        else
-            this.menu.open();
-    }
-
     sync() {
         const { caster, discovery, settings } = this._ext;
-        const active = caster.active && ACTIVE_STATES.includes(caster.state);
-        this.checked = active;
-        this.label = active && caster.peerName ? caster.peerName : 'Projeter';
+        const streaming = caster.active && ['streaming', 'paused'].includes(caster.state);
+        const busy = caster.active && BUSY_STATES.includes(caster.state);
+        this._icon.icon_name = streaming ? ICON_ACTIVE : ICON;
+        this._icon.opacity = busy ? 150 : 255;
+        if (streaming)
+            this._icon.add_style_class_name('wireless-display-active');
+        else
+            this._icon.remove_style_class_name('wireless-display-active');
 
-        let subtitle = caster.message;
-        if (!subtitle && !discovery.available)
-            subtitle = 'Wi-Fi Direct indisponible';
-        else if (!subtitle)
-            subtitle = 'Choisissez un écran';
-        this.menu.setHeader(ICON, 'Projeter l\'écran', subtitle);
+        let status = caster.message;
+        if (!status && !discovery.available)
+            status = 'Wi-Fi Direct indisponible';
+        else if (!status)
+            status = 'Choisissez un écran à projeter';
+        this._status.label.text = status;
         this._stopItem.visible = caster.active;
 
         this._peerSection.removeAll();
         const peers = discovery.peers;
         if (peers.length === 0) {
-            const item = new PopupMenu.PopupMenuItem(
-                discovery.available ? 'Recherche des écrans…' : 'Aucune carte Wi-Fi Direct', { reactive: false });
-            this._peerSection.addMenuItem(item);
+            this._peerSection.addMenuItem(new PopupMenu.PopupMenuItem(
+                discovery.available ? 'Recherche des écrans…' : 'Aucune carte Wi-Fi Direct',
+                { reactive: false }));
         }
         const last = settings.get_string('last-peer').toLowerCase();
         for (const peer of peers) {
@@ -306,30 +302,6 @@ class CastToggle extends QuickSettings.QuickMenuToggle {
     }
 });
 
-const CastIndicator = GObject.registerClass(
-class CastIndicator extends QuickSettings.SystemIndicator {
-    _init(extension) {
-        super._init();
-        this._indicator = this._addIndicator();
-        this._indicator.icon_name = ICON;
-        this._indicator.visible = false;
-        this.toggle = new CastToggle(extension);
-        this.quickSettingsItems.push(this.toggle);
-        QuickSettingsMenu._indicators.insert_child_at_index(this, 0);
-        QuickSettingsMenu._addItems(this.quickSettingsItems);
-    }
-
-    sync(streaming) {
-        this._indicator.visible = streaming;
-        this.toggle.sync();
-    }
-
-    destroy() {
-        this.quickSettingsItems.forEach(item => item.destroy());
-        super.destroy();
-    }
-});
-
 class Extension {
     enable() {
         this.settings = ExtensionUtils.getSettings();
@@ -337,7 +309,8 @@ class Extension {
         const changed = () => this._sync();
         this.discovery = new Discovery(changed);
         this.caster = new Caster(this.settings, changed);
-        this._indicator = new CastIndicator(this);
+        this._button = new CastButton(this);
+        Main.panel.addToStatusArea(Me.metadata.uuid, this._button);
     }
 
     startWhenIdle(address, name) {
@@ -348,19 +321,19 @@ class Extension {
     }
 
     _sync() {
-        if (!this._indicator)
+        if (!this._button)
             return;
         if (this._pending && !this.caster.active) {
             const { address, name } = this._pending;
             this._pending = null;
             this.caster.start(address, name);
         }
-        this._indicator.sync(this.caster.active && ['streaming', 'paused'].includes(this.caster.state));
+        this._button.sync();
     }
 
     disable() {
-        this._indicator?.destroy();
-        this._indicator = null;
+        this._button?.destroy();
+        this._button = null;
         this.caster?.destroy();
         this.caster = null;
         this.discovery?.destroy();
