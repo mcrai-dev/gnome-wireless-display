@@ -1,0 +1,47 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<schemalist>
+  <schema id="org.gnome.shell.extensions.wireless-display"
+          path="/org/gnome/shell/extensions/wireless-display/">
+    <key name="bitrate" type="i">
+      <range min="1000" max="20000"/>
+      <default>6000</default>
+      <summary>Débit vidéo (kbit/s)</summary>
+    </key>
+    <key name="max-height" type="i">
+      <range min="480" max="1080"/>
+      <default>1080</default>
+      <summary>Résolution maximale</summary>
+    </key>
+    <key name="fps" type="i">
+      <range min="24" max="60"/>
+      <default>30</default>
+      <summary>Images par seconde maximales</summary>
+    </key>
+    <key name="encoder" type="s">
+      <choices>
+        <choice value="auto"/>
+        <choice value="x264"/>
+        <choice value="openh264"/>
+        <choice value="nvh264"/>
+      </choices>
+      <default>'auto'</default>
+      <summary>Encodeur H.264</summary>
+    </key>
+    <key name="audio" type="b">
+      <default>true</default>
+      <summary>Envoyer le son à l'écran</summary>
+    </key>
+    <key name="show-pointer" type="b">
+      <default>true</default>
+      <summary>Afficher le pointeur de la souris</summary>
+    </key>
+    <key name="last-peer" type="s">
+      <default>''</default>
+      <summary>Adresse Wi-Fi Direct du dernier écran utilisé</summary>
+    </key>
+    <key name="last-peer-name" type="s">
+      <default>''</default>
+      <summary>Nom du dernier écran utilisé</summary>
+    </key>
+  </schema>
+</schemalist>

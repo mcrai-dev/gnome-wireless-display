@@ -1,0 +1,9 @@
+{
+  "uuid": "wireless-display@mcrai-dev.github.io",
+  "name": "Wireless Display",
+  "description": "Projette l'écran sur un téléviseur ou un écran Miracast (Wi-Fi Display) depuis les Réglages rapides.",
+  "shell-version": ["43"],
+  "settings-schema": "org.gnome.shell.extensions.wireless-display",
+  "url": "https://github.com/mcrai-dev/gnome-wireless-display",
+  "version": 1
+}
