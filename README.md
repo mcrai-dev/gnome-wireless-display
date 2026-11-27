@@ -48,19 +48,42 @@ gnome-extensions enable wireless-display@mcrai-dev.github.io
 
 ## Utilisation
 
-- Cliquez sur l'icône d'écran dans la barre du haut pour afficher les écrans disponibles.
-- Choisissez l'écran. Acceptez la connexion sur le téléviseur si une demande s'affiche.
-- Pendant la projection, l'icône devient bleue. **Arrêter la projection** met fin à la session.
-- **Paramètres de projection** permet de régler la résolution maximale, les images par
-  seconde, l'encodeur, le débit, le son et le pointeur.
+Cliquez sur l'icône d'écran dans la barre du haut :
 
-Par défaut, la projection utilise la meilleure résolution acceptée par l'écran, jusqu'à
-1080p à 60 images/s, avec un débit de 12 Mbit/s.
+- **Projeter sur CGP2** : connexion directe à l'écran favori (le dernier utilisé, marqué ★).
+- **Écrans disponibles** : écrans Miracast détectés. Acceptez la connexion sur la TV si demandé.
+- **Source** : écran principal, autre écran (1, 2, 3…), tout le bureau, ou **Étendre**.
+- **Une fenêtre…** : projette une seule fenêtre, par exemple les diapositives.
+- **Qualité** : Présentation (1080p 30 i/s, texte net), Vidéo (1080p 60 i/s),
+  Wi-Fi faible (720p) ou Personnalisé.
+- **Son** : sur la TV uniquement (le PC se tait), sur la TV et le PC, ou sur le PC uniquement.
+- **Super+Alt+P** lance ou arrête la projection sur l'écran favori.
+
+Pendant la projection, l'icône devient bleue. Les notifications sont masquées et la mise
+en veille est bloquée. Si la liaison est coupée, l'extension refait jusqu'à 3 tentatives.
+
+### Mode Étendre
+
+- **Wayland** : GNOME crée un écran virtuel, que la TV affiche comme un second écran.
+- **X11** : le pilote ne permet pas de créer un écran virtuel. Branchez un adaptateur HDMI
+  « dummy », puis choisissez l'écran 2 (étendu) dans **Source**.
+
+### Paramètres
+
+| Paramètre | Défaut |
+|---|---|
+| Écran favori, connexion automatique | dernier écran utilisé, désactivée |
+| Reconnexion automatique | activée (3 tentatives) |
+| Raccourci clavier | `<Super><Alt>p` |
+| Ne pas déranger / empêcher la veille | activés |
+| Son | sur la TV uniquement |
+| Profil de qualité, encodeur | Présentation, automatique |
 
 ## Ligne de commande
 
 ```bash
-python3 wfd-source.py --peer 76:6D:FA:79:E1:05   # adresse Wi-Fi Direct de l'écran
+python3 wfd-source.py --peer 76:6D:FA:79:E1:05 --region 0,0,1920,1080 --audio tv
+# Autres sources : --window-xid 0x3a00007 (X11), --window-id N ou --virtual (Wayland)
 ```
 
 Le programme écrit une ligne JSON par changement d'état (`searching`, `connecting`,

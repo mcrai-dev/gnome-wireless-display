@@ -22,4 +22,4 @@ check:
 	glib-compile-schemas --strict --dry-run schemas
 
 test:
-	tests/run_local.sh --no-audio
+	tests/run_local.sh --audio none

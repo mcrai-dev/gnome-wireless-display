@@ -118,32 +118,100 @@ def video_descriptor(profile, level, table, bit):
             '00000000 00 0000 0000 00 none none')
 
 
-def default_monitor_source():
-    if not shutil.which('pactl'):
-        return None
+def pactl(*args):
     try:
-        sink = subprocess.run(['pactl', 'get-default-sink'], capture_output=True,
-                              text=True, timeout=3).stdout.strip()
+        return subprocess.run(['pactl', *args], capture_output=True, text=True,
+                              timeout=5).stdout.strip()
     except (OSError, subprocess.SubprocessError):
-        return None
-    return f'{sink}.monitor' if sink else None
+        return ''
+
+
+class AudioRoute:
+    """Selects the sound captured for the TV and, in "tv" mode, mutes the PC.
+
+    In "tv" mode a null sink becomes the default output, so applications play into
+    it and only the TV hears them; the previous output is restored on exit.
+    """
+
+    SINK = 'wireless_display'
+
+    def __init__(self, mode):
+        self.mode = mode
+        self._module = None
+        self._previous = None
+
+    @classmethod
+    def cleanup_stale(cls):
+        for line in pactl('list', 'short', 'modules').splitlines():
+            fields = line.split('\t')
+            if len(fields) > 2 and f'sink_name={cls.SINK}' in fields[2]:
+                pactl('unload-module', fields[0])
+
+    def start(self):
+        if not shutil.which('pactl'):
+            return None
+        self.cleanup_stale()
+        previous = pactl('get-default-sink')
+        if self.mode != 'tv':
+            return f'{previous}.monitor' if previous else None
+        module = pactl('load-module', 'module-null-sink', f'sink_name={self.SINK}',
+                       'sink_properties=device.description=Miracast')
+        if not module.isdigit():
+            log('audio: null sink unavailable, sound stays on the PC too')
+            return f'{previous}.monitor' if previous else None
+        self._module, self._previous = module, previous
+        pactl('set-default-sink', self.SINK)
+        self._move_inputs(self.SINK)
+        return f'{self.SINK}.monitor'
+
+    @staticmethod
+    def _move_inputs(sink):
+        for line in pactl('list', 'short', 'sink-inputs').splitlines():
+            pactl('move-sink-input', line.split('\t')[0], sink)
+
+    def restore(self):
+        if not self._module:
+            return
+        if self._previous:
+            pactl('set-default-sink', self._previous)
+            self._move_inputs(self._previous)
+        pactl('unload-module', self._module)
+        self._module = None
+
+
+def connector_at(bus, x, y):
+    """Connector name of the Wayland logical monitor whose origin is (x, y)."""
+    reply = bus.call_sync('org.gnome.Mutter.DisplayConfig', '/org/gnome/Mutter/DisplayConfig',
+                          'org.gnome.Mutter.DisplayConfig', 'GetCurrentState',
+                          None, None, 0, -1, None)
+    for lx, ly, _scale, _transform, _primary, monitors, _props in reply.unpack()[2]:
+        if (lx, ly) == (x, y) and monitors:
+            return monitors[0][0]
+    return ''
 
 
 class MutterScreenCast:
-    """Monitor capture on Wayland through org.gnome.Mutter.ScreenCast."""
+    """Wayland capture through org.gnome.Mutter.ScreenCast (monitor, window or virtual)."""
 
-    def __init__(self, show_pointer):
+    def __init__(self, args):
         bus = Gio.bus_get_sync(Gio.BusType.SESSION)
         self._bus = bus
         reply = bus.call_sync('org.gnome.Mutter.ScreenCast', '/org/gnome/Mutter/ScreenCast',
                               'org.gnome.Mutter.ScreenCast', 'CreateSession',
                               GLib.Variant('(a{sv})', ({},)), None, 0, -1, None)
         self._session = reply.unpack()[0]
+        props = {'cursor-mode': GLib.Variant('u', 1 if args.show_pointer else 0)}
+        if args.virtual:
+            method, params = 'RecordVirtual', GLib.Variant('(a{sv})', (props,))
+        elif args.window_id:
+            props['window-id'] = GLib.Variant('t', args.window_id)
+            method, params = 'RecordWindow', GLib.Variant('(a{sv})', (props,))
+        else:
+            connector = connector_at(bus, *args.region[:2]) if args.region else ''
+            method, params = 'RecordMonitor', GLib.Variant('(sa{sv})', (connector, props))
         reply = bus.call_sync('org.gnome.Mutter.ScreenCast', self._session,
-                              'org.gnome.Mutter.ScreenCast.Session', 'RecordMonitor',
-                              GLib.Variant('(sa{sv})', ('', {
-                                  'cursor-mode': GLib.Variant('u', 1 if show_pointer else 0),
-                              })), None, 0, -1, None)
+                              'org.gnome.Mutter.ScreenCast.Session', method,
+                              params, None, 0, -1, None)
         stream = reply.unpack()[0]
         self.node_id = None
         loop = GLib.MainLoop()
@@ -180,12 +248,11 @@ class Streamer:
         self._screencast = None
         gop = fps * (10 if args.idr_capable else 2)
         if os.environ.get('XDG_SESSION_TYPE') == 'wayland':
-            self._screencast = MutterScreenCast(args.show_pointer)
+            self._screencast = MutterScreenCast(args)
             source = (f'pipewiresrc path={self._screencast.node_id} do-timestamp=true '
                       'always-copy=true')
         else:
-            pointer = 'true' if args.show_pointer else 'false'
-            source = f'ximagesrc use-damage=false show-pointer={pointer}'
+            source = self._x11_source(args)
         encoder = self._encoder(args, gop)
         desc = (
             f'{source} ! queue max-size-buffers=1 leaky=downstream ! '
@@ -216,6 +283,21 @@ class Streamer:
         bus = self.pipeline.get_bus()
         bus.add_signal_watch()
         bus.connect('message::error', self._on_error)
+
+    @staticmethod
+    def _x11_source(args):
+        pointer = 'true' if args.show_pointer else 'false'
+        source = f'ximagesrc use-damage=false show-pointer={pointer}'
+        if args.virtual:
+            raise WfdError('Le mode Étendre demande une session Wayland '
+                           'ou un second écran branché (adaptateur HDMI)')
+        if args.window_xid:
+            return f'{source} xid={args.window_xid.split()[0]}'
+        if args.region:
+            x, y, width, height = args.region
+            return (f'{source} startx={x} starty={y} '
+                    f'endx={x + width - 1} endy={y + height - 1}')
+        return source
 
     @staticmethod
     def _encoder(args, gop):
@@ -387,8 +469,8 @@ class RtspSession:
         audio_codecs = params.get('wfd_audio_codecs', 'none')
         aac = any(codec.split()[:1] == ['AAC'] and int(codec.split()[1], 16) & 0x1
                   for codec in audio_codecs.split(',') if len(codec.split()) >= 2)
-        if args.audio and aac and Gst.ElementFactory.find('avenc_aac'):
-            self.audio = default_monitor_source()
+        self.audio = (args.audio != 'none' and aac and shutil.which('pactl')
+                      and Gst.ElementFactory.find('avenc_aac') is not None)
         audio_desc = 'AAC 00000001 00' if self.audio else 'none'
         body = (
             f'wfd_video_formats: {video_descriptor(*self.video[:4])}\r\n'
@@ -449,8 +531,9 @@ class RtspSession:
             return
         if not self.video:
             raise WfdError('SETUP reçu avant la négociation')
+        device = self.source.audio_route.start() if self.audio else None
         self.streamer = Streamer(self.source.args, self.peer_ip, self.rtp_port,
-                                 self.video, self.audio)
+                                 self.video, device)
         self.streamer.on_error = lambda msg: self.source.fail(f'Erreur vidéo: {msg}')
         self.streamer.pause()
 
@@ -489,6 +572,7 @@ class WfdSource:
         self.stopping = False
         self.server = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
         self.server.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        self.audio_route = AudioRoute(args.audio)
 
     def run(self):
         for signum in (signal.SIGINT, signal.SIGTERM):
@@ -505,7 +589,10 @@ class WfdSource:
             GLib.idle_add(self._start_p2p)
         else:
             emit('waiting', f'En attente d\'un écran sur le port {self.args.port}')
-        self.loop.run()
+        try:
+            self.loop.run()
+        finally:
+            self.audio_route.restore()
         return self.exit_code
 
     # Wi-Fi Direct
@@ -659,9 +746,20 @@ def main():
     parser.add_argument('--fps', type=int, default=60)
     parser.add_argument('--encoder', default='auto',
                         choices=['auto', 'x264', 'openh264', 'nvh264'])
-    parser.add_argument('--no-audio', dest='audio', action='store_false')
+    parser.add_argument('--audio', default='tv', choices=['tv', 'both', 'none'],
+                        help='tv: son uniquement sur l\'écran, both: TV et PC, none: pas de son')
+    parser.add_argument('--no-audio', dest='audio', action='store_const', const='none')
     parser.add_argument('--hide-pointer', dest='show_pointer', action='store_false')
+    source = parser.add_mutually_exclusive_group()
+    source.add_argument('--region', type=lambda v: [int(n) for n in v.split(',')],
+                        metavar='X,Y,W,H', help='Zone du bureau à projeter (un écran)')
+    source.add_argument('--window-xid', metavar='XID', help='Fenêtre X11 à projeter')
+    source.add_argument('--window-id', type=int, help='Fenêtre Wayland (MetaWindow id)')
+    source.add_argument('--virtual', action='store_true',
+                        help='Écran virtuel étendu (Wayland)')
     args = parser.parse_args()
+    if args.region and len(args.region) != 4:
+        parser.error('--region attend X,Y,W,H')
     args.idr_capable = False
     Gst.init(None)
     sys.exit(WfdSource(args).run())
